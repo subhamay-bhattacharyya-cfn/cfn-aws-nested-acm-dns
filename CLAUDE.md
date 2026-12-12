@@ -94,18 +94,22 @@ Select `feat`, `fix`, or `chore` type. Only `feat` and `fix` trigger releases.
 
 **Key inputs:**
 
-- `ProjectName` (required): project prefix for the certificate `Name` tag
+- `ProjectName` (default `cfn-nested`): project prefix for the certificate `Name` tag
 - `Environment` (required): environment label for the `Name` tag (e.g. `devl`, `stag`, `prod`)
 - `CiSuffix` (default `""`): optional suffix for CI/CD unique deployments, used in the `Name` tag
-- `HostedZoneId`: existing public Route 53 hosted zone ID
-- `DomainName` (required): FQDN, a leading `*.` is allowed for wildcard certificates
-- `SubjectAlternativeNames` (optional): comma-separated extra names
+- `HostedZoneId` (default `Z04971833SSSXE4CFQ3M`): existing public Route 53 hosted zone ID
+- `DomainName` (required): FQDN, validated by `AllowedPattern`; a leading `*.` is allowed for wildcard certificates
+- `SubjectAlternativeNames` (`CommaDelimitedList`, default `""`): optional extra names, comma separated
 - `RecordType` (default `CNAME`): `CNAME` or `A`
 - `DnsTargetValue` (required): hostname for CNAME, IPv4 address for A
 - `DnsTTL` (default `300`): TTL in seconds, CNAME only
-- `ValidationMethod` (default `DNS`): only `DNS` is supported
+- `ValidationMethod` (default `DNS`, `AllowedValues`: `DNS`): the only supported method
 
-**Parameter groups:** The `Metadata` section (`AWS::CloudFormation::Interface`) groups parameters in the console into Project, Certificate, and DNS record.
+**Parameter groups:** The `Metadata` section (`AWS::CloudFormation::Interface`) groups parameters in the console into:
+
+- Project: `ProjectName`, `Environment`, `CiSuffix`
+- Certificate: `DomainName`, `SubjectAlternativeNames`, `ValidationMethod`
+- DNS record: `HostedZoneId`, `RecordType`, `DnsTargetValue`, `DnsTTL`
 
 **Known limitation:** `DomainValidationOptions` lists only `DomainName`. Validation records are not created for SAN entries, so a stack with SANs will wait on those names until they are validated. Fixing this requires one `DomainValidationOptions` entry per SAN or a custom resource, since CloudFormation has no loop without a transform.
 
@@ -119,7 +123,7 @@ Read by CI to determine:
 
 ### `cloudformation/parameters.json`
 
-Parameter values for the deployed stack. Update this file when parameters are added or changed in the template.
+Parameter values for the deployed stack. Current keys: `Environment`, `ProjectName`, `HostedZoneId`, `DnsTargetValue`, `DomainName`, `CiSuffix`. `RecordType`, `DnsTTL`, `SubjectAlternativeNames`, and `ValidationMethod` are not set here and use template defaults. Update this file when parameters are added or changed in the template.
 
 ### `.github/workflows/ci.yaml`
 

@@ -15,14 +15,16 @@
 <!-- Row 5: Custom Metrics -->
 [![Custom Endpoint](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/bsubhamay/76a395931a9900b063233df987207cb5/raw/cfn-aws-nested-acm-dns.json)](https://gist.github.com/subhamay-bhattacharyya-cfn/76a395931a9900b063233df987207cb5)
 
+---
+
 ## ACM Certificate with DNS
 
-`cloudformation/template.yaml` creates an AWS Certificate Manager (ACM) public certificate validated through DNS in an existing Route 53 hosted zone. It also creates a Route 53 record that points a domain name at a target such as an Application Load Balancer, CloudFront distribution, or any hostname.
+`cloudformation/template.yaml` creates an AWS Certificate Manager (ACM) public certificate validated through DNS in an existing Route 53 hosted zone. By default it also creates a Route 53 record that points a domain name at a target such as an Application Load Balancer, CloudFront distribution, or any hostname. Set `CreateDnsRecord` to `false` when another stack owns the DNS record, for example an API Gateway custom domain alias.
 
 **Resources created:**
 
-- `AWS::CertificateManager::Certificate`: public certificate for `DomainName`, with DNS validation and Certificate Transparency logging enabled. Tagged `Name` as `{ProjectName}-{DomainName}-{Environment}`, with `-{CiSuffix}` appended when `CiSuffix` is set.
-- `AWS::Route53::RecordSet`: a `CNAME` or `A` record for `DomainName`
+- `AWS::CertificateManager::Certificate`: public certificate for `DomainName`, with DNS validation and Certificate Transparency logging enabled. Tagged `Name` as `{ProjectName}-{DomainName}-{Environment}`, with `-{CiSuffix}` appended when `CiSuffix` is set. Always created.
+- `AWS::Route53::RecordSet`: a `CNAME` or `A` record for `DomainName`. Created only when `CreateDnsRecord` is `true`.
 
 **Parameters:**
 
@@ -36,14 +38,15 @@ Parameters are grouped in the CloudFormation console using the `AWS::CloudFormat
 | Certificate | `DomainName` | Fully qualified domain name, e.g. `app.example.com`. A leading `*.` is allowed for wildcard certificates. |
 | Certificate | `SubjectAlternativeNames` | Optional comma-separated extra names for the certificate |
 | Certificate | `ValidationMethod` | Certificate validation method (default `DNS`, the only supported value) |
-| DNS record | `HostedZoneId` | ID of the existing Route 53 public hosted zone |
-| DNS record | `RecordType` | `CNAME` (default) or `A` |
-| DNS record | `DnsTargetValue` | Hostname for `CNAME`, or IPv4 address for `A` |
-| DNS record | `DnsTTL` | TTL in seconds for the record (default `300`, applies to `CNAME` only) |
+| DNS record | `CreateDnsRecord` | `"true"` (default) creates the Route 53 record. `"false"` creates only the certificate and its validation records. |
+| DNS record | `HostedZoneId` | ID of the existing Route 53 public hosted zone. Used for certificate validation in both cases. |
+| DNS record | `RecordType` | `CNAME` (default) or `A`. Ignored when `CreateDnsRecord` is `false`. |
+| DNS record | `DnsTargetValue` | Hostname for `CNAME`, or IPv4 address for `A`. Required when `CreateDnsRecord` is `true` (default `""`). Leave empty when it is `false`. |
+| DNS record | `DnsTTL` | TTL in seconds for the record (default `300`, applies to `CNAME` only). Ignored when `CreateDnsRecord` is `false`. |
 
-**Outputs:** `CertificateArn` (exported as `<stack-name>-CertificateArn`), `DomainName`, and `DnsRecordName`.
+**Outputs:** `CertificateArn` (exported as `<stack-name>-CertificateArn`), `DomainName`, and `DnsRecordName`. `DnsRecordName` is omitted when `CreateDnsRecord` is `false`.
 
-**Example deployment:**
+**Example: create the DNS record (default):**
 
 ```bash
 aws cloudformation deploy \
@@ -54,9 +57,27 @@ aws cloudformation deploy \
     Environment=devl \
     HostedZoneId=Z0123456789ABCDEF \
     DomainName=app.example.com \
+    CreateDnsRecord=true \
     DnsTargetValue=my-alb-123.us-east-1.elb.amazonaws.com \
   --region us-east-1
 ```
+
+**Example: certificate only, no DNS record:**
+
+```bash
+aws cloudformation deploy \
+  --template-file cloudformation/template.yaml \
+  --stack-name acm-api-dev \
+  --parameter-overrides \
+    ProjectName=cfn-nstd \
+    Environment=devl \
+    HostedZoneId=Z0123456789ABCDEF \
+    DomainName=api.example.com \
+    CreateDnsRecord=false \
+  --region us-east-1
+```
+
+With `CreateDnsRecord=false`, the stack creates the certificate and its DNS validation records in `HostedZoneId`. It creates no `AWS::Route53::RecordSet`, so the consuming stack can create the record for `DomainName` without a name clash.
 
 > **Note:** DNS validation records are created only for `DomainName`. Names listed in `SubjectAlternativeNames` will not be validated automatically and the stack will wait on them until they are validated.
 >
@@ -68,7 +89,7 @@ aws cloudformation deploy \
 - ✅ Certificate Transparency logging enabled
 - ✅ Parameters grouped into Project, Certificate, and DNS record sections in the console
 - ✅ Export values for cross-stack references
-- ✅ Conditional settings: TTL only for `CNAME`, SANs only when provided, CI suffix only when set
+- ✅ Conditional settings: DNS record only when `CreateDnsRecord` is `true`, TTL only for `CNAME`, SANs only when provided, CI suffix only when set
 
 ## License
 

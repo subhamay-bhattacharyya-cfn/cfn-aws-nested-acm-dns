@@ -1,8 +1,11 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Creates an ACM public certificate validated via DNS (Route 53), plus a
-  DNS record pointing a domain name at a target (ALB, CloudFront, or any
-  hostname). Assumes the hosted zone already exists in Route 53.
+  Creates an ACM public certificate validated via DNS (Route 53). Optionally
+  also creates a DNS record pointing a domain name at a target (ALB,
+  CloudFront, or any hostname), controlled by CreateDnsRecord. Set
+  CreateDnsRecord to false when another stack owns the DNS record (for
+  example an API Gateway custom domain alias). Assumes the hosted zone
+  already exists in Route 53.
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -22,6 +25,7 @@ Metadata:
       - Label:
           default: DNS record
         Parameters:
+          - CreateDnsRecord
           - HostedZoneId
           - RecordType
           - DnsTargetValue
@@ -36,7 +40,7 @@ Parameters:
   HostedZoneId:
     Type: String
     Default: "Z04971833SSSXE4CFQ3M"
-    Description: ID of the existing Route 53 public hosted zone (e.g. Z0123456789ABCDEF)
+    Description: ID of the existing Route 53 public hosted zone (e.g. Z0123456789ABCDEF). Used for certificate DNS validation whether or not the DNS record is created.
 
   DomainName:
     Type: String
@@ -49,6 +53,18 @@ Parameters:
     Default: ""
     Description: Optional additional domain names to include on the certificate (comma separated). Leave empty for none.
 
+  CreateDnsRecord:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >
+      true (default) creates a Route 53 record for DomainName that points at
+      DnsTargetValue. false creates only the certificate and its DNS
+      validation records, for use when another stack creates the record.
+      DnsTargetValue is required when this is true.
+
   RecordType:
     Type: String
     Default: CNAME
@@ -57,17 +73,20 @@ Parameters:
       - A
     Description: >
       CNAME points DomainName at DnsTargetValue (a hostname). Use A only when
-      DnsTargetValue is an IPv4 address.
+      DnsTargetValue is an IPv4 address. Ignored when CreateDnsRecord is false.
 
   DnsTargetValue:
     Type: String
-    Description: Target for the DNS record. A hostname for CNAME, or an IPv4 address for A.
+    Default: ""
+    Description: >
+      Target for the DNS record. A hostname for CNAME, or an IPv4 address for
+      A. Required when CreateDnsRecord is true. Leave empty when it is false.
 
   DnsTTL:
     Type: Number
     Default: 300
     MinValue: 1
-    Description: TTL in seconds for the DNS record
+    Description: TTL in seconds for the DNS record. Applies to CNAME only and is ignored when CreateDnsRecord is false.
 
   ValidationMethod:
     Type: String
@@ -85,14 +104,37 @@ Parameters:
     Default: ""
     Description: Optional suffix for CI/CD unique deployments. Leave empty for none.
 
+Rules:
+  DnsTargetRequiredWhenCreatingRecord:
+    RuleCondition: !Equals [!Ref CreateDnsRecord, "true"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DnsTargetValue, ""]]
+        AssertDescription: DnsTargetValue must be set when CreateDnsRecord is true.
+
 Conditions:
   HasSubjectAlternativeNames: !Not [!Equals [!Join ["", !Ref SubjectAlternativeNames], ""]]
   IsCnameRecord: !Equals [!Ref RecordType, CNAME]
   HasCiSuffix: !Not [!Equals [!Ref CiSuffix, ""]]
+  ShouldCreateDnsRecord: !Equals [!Ref CreateDnsRecord, "true"]
 
 Resources:
   Certificate:
     Type: AWS::CertificateManager::Certificate
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >
+          Public TLS certificate for DomainName, validated by DNS in the existing
+          Route 53 hosted zone HostedZoneId, for use by ALB listeners, CloudFront,
+          API Gateway and similar services. Documented in the template Description
+          and README.
+        trust:
+          src: authored
+          conf: high
+          note: Rationale taken from the template Description and README.
+        must:
+          - ValidationMethod must stay DNS; this template supports no other method.
+          - HostedZoneId must be the public hosted zone that serves DomainName, or DNS validation cannot complete.
+          - CloudFront requires the certificate to be in us-east-1, so stacks that feed CloudFront must deploy in us-east-1.
     Properties:
       DomainName: !Ref DomainName
       SubjectAlternativeNames: !If
@@ -113,6 +155,21 @@ Resources:
 
   DnsRecord:
     Type: AWS::Route53::RecordSet
+    Condition: ShouldCreateDnsRecord
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >
+          Points DomainName at DnsTargetValue (an ALB, CloudFront distribution or
+          any hostname) as a CNAME or A record. Created only when CreateDnsRecord
+          is true, so another stack can own the record instead. Documented in the
+          template Description and README.
+        trust:
+          src: authored
+          conf: high
+          note: Rationale taken from the template Description and README.
+        must:
+          - Name must be DomainName in HostedZoneId; a record created elsewhere with the same name clashes with this one.
+          - DnsTargetValue must be set when CreateDnsRecord is true (enforced by the Rules section).
     Properties:
       HostedZoneId: !Ref HostedZoneId
       Name: !Ref DomainName
@@ -133,5 +190,6 @@ Outputs:
     Value: !Ref DomainName
 
   DnsRecordName:
-    Description: The DNS record created in the hosted zone
+    Condition: ShouldCreateDnsRecord
+    Description: The DNS record created in the hosted zone (omitted when CreateDnsRecord is false)
     Value: !Ref DnsRecord

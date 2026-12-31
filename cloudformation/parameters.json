@@ -2,6 +2,7 @@
   "Environment": "devl",
   "ProjectName": "cfn-nested",
   "HostedZoneId": "Z04971833SSSXE4CFQ3M",
+  "CreateDnsRecord": "true",
   "DnsTargetValue": "aws-projects.site",
   "DomainName": "spacemission.aws-projects.site",
   "CiSuffix": ""
